@@ -1,24 +1,24 @@
 # dori-kiosk
 
-![dori-kiosk on a desk display: three questions waiting, the compact question cards, and one question opened in full](docs/media/hero.png)
+![dori-kiosk on a desk display: three questions waiting, the list after answering one with the answered question greyed below the open ones, and one question opened in full](docs/media/hero.png)
 
 A wall or desk display for [Dori](https://github.com/sisyphuslabs/dori-superagent): an Android kiosk app that shows what your Dori lanes are doing and the questions waiting for you, and lets you answer them from the device.
 
-One look tells you whether Dori needs you. OmO, the character in the middle, tilts with a "!" when a question is waiting, hops while lanes are working, breathes slowly when everything is idle, and turns gray and shuts its eyes when the device loses the connection. Tap the amber banner to open the questions, open one to read it in full, answer, confirm, and OmO goes back to work.
+One look tells you whether Dori needs you. OmO, the character in the middle, tilts with a "!" when a question is waiting, hops while lanes are working, breathes slowly when everything is idle, and turns gray and shuts its eyes when the device loses the connection. Tap the amber banner to open the questions, open one to read it in full, answer and confirm: you are back on the list, and the answered question stays there for a day, greyed and below the open ones.
 
 ## See it
 
-<img src="docs/media/demo.gif" width="320" alt="Demo: one question waiting, open the list, open the question in full and scroll it, approve, confirm, and the home screen turns green with three lanes working">
+<img src="docs/media/demo.gif" width="320" alt="Demo: three questions waiting, open the list, open the first question in full and scroll it, approve, confirm, and the app is back on the list with two open questions and the answered one greyed below them">
 
-The same demo as [MP4](docs/media/demo.mp4) (28 s). Captured on a Toss Front (800x1280, Android 13) from a fixture feed with made-up lanes and questions; see [Regenerating the media](#regenerating-the-media).
+The same demo as [MP4](docs/media/demo.mp4) (27 s). Captured on a Toss Front (800x1280, Android 13) from a fixture feed with made-up lanes and questions; see [Regenerating the media](#regenerating-the-media).
 
 | Needs an answer | Questions | The question in full |
 |---|---|---|
 | <img src="docs/media/home-asks.png" width="240" alt="Home with 3 questions waiting"> | <img src="docs/media/inbox.png" width="240" alt="Compact question cards: kind, age, question, a two-line summary and an open button"> | <img src="docs/media/detail.png" width="240" alt="Question detail: headings, bullets, bold and code with a shortened commit id, answer buttons pinned at the bottom"> |
-| **Confirm before sending** | **Working** | **All idle** |
-| <img src="docs/media/confirm.png" width="240" alt="Confirmation dialog: approve, send?"> | <img src="docs/media/working.png" width="240" alt="Two lanes working, OmO hopping"> | <img src="docs/media/idle.png" width="240" alt="Everyone idle"> |
+| **Confirm before sending** | **Answered** | **Working** |
+| <img src="docs/media/confirm.png" width="240" alt="Confirmation dialog: approve, send?"> | <img src="docs/media/answered.png" width="240" alt="Back on the list after answering: two open questions, then the answered one greyed with no buttons and the line 답함 · 승인 · via kiosk"> | <img src="docs/media/working.png" width="240" alt="Two lanes working, OmO hopping"> |
 
-Connection lost, last screen kept with a red banner: <a href="docs/media/offline.png">offline.png</a>. All lanes, by urgency: <a href="docs/media/lanes.png">lanes.png</a>.
+Everyone idle: <a href="docs/media/idle.png">idle.png</a>. Connection lost, last screen kept with a red banner: <a href="docs/media/offline.png">offline.png</a>. All lanes, by urgency: <a href="docs/media/lanes.png">lanes.png</a>.
 
 It has two parts:
 
@@ -156,7 +156,7 @@ The app works on any Android 13+ device. Notes for a specific device, the Toss F
 
 ### Regenerating the media
 
-The screenshots and demo in `docs/media/` come from `docs/media/fixture-feed.ts`, a stand-in feed that serves made-up lanes and questions in the real feed's format. It reads no Dori state, accepts any answer and forgets it, and listens on loopback only.
+The screenshots and demo in `docs/media/` come from `docs/media/fixture-feed.ts`, a stand-in feed that serves made-up lanes and questions in the real feed's format. It reads no Dori state, keeps answers in memory only to list them as answered, and listens on loopback only.
 
 ```sh
 bun docs/media/fixture-feed.ts --scene asks       # also: demo (one question), working, idle; stop it for offline
