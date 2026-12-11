@@ -130,16 +130,20 @@ private fun ListScreen(title: String, onClose: () -> Unit, content: @Composable 
 }
 
 @Composable
-fun InboxScreen(feed: Feed, onClose: () -> Unit) {
+fun InboxScreen(feed: Feed, refresh: () -> Unit, onClose: () -> Unit) {
     var detailId by remember { mutableStateOf<String?>(null) }
     val detail = feed.asks.items.firstOrNull { it.id == detailId }
     if (detail != null) {
-        AskDetailScreen(detail, feed.canAnswer, feed.canCancel) { detailId = null }
+        AskDetailScreen(detail, feed.canAnswer, feed.canCancel, onClose = { detailId = null }, onSettled = { detailId = null; refresh() })
         return
     }
     ListScreen("답할 것 ${feed.asks.items.size}", onClose) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(feed.asks.items, key = { it.id }) { AskCardView(it, feed.canAnswer, openDetail = { detailId = it.id }) }
+            if (feed.asks.settled.isNotEmpty()) {
+                item(key = "settled-header") { Text("답한 질문 · 최근 24시간", Modifier.padding(top = 8.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MUTED) }
+                items(feed.asks.settled, key = { "settled:${it.id}" }) { SettledCardView(it) }
+            }
         }
     }
 }

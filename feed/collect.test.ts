@@ -61,7 +61,26 @@ test('answered and cancelled asks are not pending', async () => {
   }
   const feed = await collect({ stateDir: dir, listPanes: panes });
   expect(feed.asks.pending).toBe(1);
-  expect(feed.asks.items).toEqual([{ id: 'open', kind: '', question: '', body: '', blocks: [], options: [], askedAt: null }]);
+  expect(feed.asks.items).toEqual([{ id: 'open', kind: '', question: '', body: '', blocks: [], summary: '', options: [], askedAt: null }]);
+});
+
+test('settled asks come from their outcome files, newest first, and stay out of pending', async () => {
+  lane('alpha');
+  storedAsk('still-open', '100.1');
+  storedAsk('approved', '100.1', '2026-12-11T10:00:00Z');
+  storedAsk('lead-old', '100.1', '2026-12-09T10:00:00Z');
+  storedAsk('no-time', '100.1');
+  writeFileSync(join(dir, 'asks', 'no-time.outcome.json'), '{"cancelled":true}');
+  storedAsk('declined', '100.1');
+  writeFileSync(join(dir, 'asks', 'declined.outcome.json'), JSON.stringify({ cancelled: true, by: 'owner', user: 'kiosk', via: 'kiosk', at: '2026-12-11T11:00:00Z' }));
+  const feed = await collect({ stateDir: dir, listPanes: panes }, new Date('2026-12-11T12:00:00Z'));
+  expect(feed.asks.pending).toBe(1);
+  expect(feed.asks.items.map((a) => a.id)).toEqual(['still-open']);
+  expect(feed.asks.settled.map((a) => [a.id, a.result, a.decision, a.via])).toEqual([
+    ['declined', 'declined', null, 'kiosk'],
+    ['approved', 'answered', 'approve', null],
+  ]);
+  expect(feed.asks.settled[1]).toMatchObject({ question: 'q approved', settledAt: '2026-12-11T10:00:00Z', askedAt: '2026-12-11T01:30:00Z' });
 });
 
 test('an ask settled in the lane thread after its question clears waiting; an open one keeps it', async () => {

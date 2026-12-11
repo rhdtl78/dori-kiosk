@@ -23,13 +23,14 @@ private const val LANES_ON_HOME = 4
 private enum class Screen { HOME, INBOX, LANES }
 
 @Composable
-fun HomeScreen(feed: Feed, error: String?) {
+fun HomeScreen(feed: Feed, error: String?, refresh: () -> Unit) {
     var screen by remember { mutableStateOf(Screen.HOME) }
-    val shown = if (screen == Screen.INBOX && feed.asks.items.isEmpty()) Screen.HOME else screen
+    // The inbox stays open after the last answer, showing it settled; it closes when nothing is left to show.
+    val shown = if (screen == Screen.INBOX && feed.asks.items.isEmpty() && feed.asks.settled.isEmpty()) Screen.HOME else screen
     if (shown != Screen.HOME) BackHandler { screen = Screen.HOME }
     when (shown) {
         Screen.HOME -> AmbientScreen(feed, error, openInbox = { screen = Screen.INBOX }, openLanes = { screen = Screen.LANES })
-        Screen.INBOX -> InboxScreen(feed) { screen = Screen.HOME }
+        Screen.INBOX -> InboxScreen(feed, refresh) { screen = Screen.HOME }
         Screen.LANES -> LanesScreen(feed, error) { screen = Screen.HOME }
     }
 }
