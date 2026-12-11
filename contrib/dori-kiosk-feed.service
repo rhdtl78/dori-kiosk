@@ -1,0 +1,15 @@
+[Unit]
+Description=dori-kiosk status feed (tailnet address only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/dori-kiosk/feed.env
+WorkingDirectory=%h/dori-kiosk/feed
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.bun/bin/bun server.ts
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
