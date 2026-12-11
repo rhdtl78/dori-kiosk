@@ -1,29 +1,29 @@
 # dori-kiosk
 
-![dori-kiosk on a desk display: three questions waiting, the question cards, and two lanes at work](docs/media/hero.png)
+![dori-kiosk on a desk display: three questions waiting, the compact question cards, and one question opened in full](docs/media/hero.png)
 
 A wall or desk display for [Dori](https://github.com/sisyphuslabs/dori-superagent): an Android kiosk app that shows what your Dori lanes are doing and the questions waiting for you, and lets you answer them from the device.
 
-One look tells you whether Dori needs you. OmO, the character in the middle, tilts with a "!" when a question is waiting, hops while lanes are working, breathes slowly when everything is idle, and turns gray and shuts its eyes when the device loses the connection. Tap the amber banner to open the questions, answer one, confirm, and OmO goes back to work.
+One look tells you whether Dori needs you. OmO, the character in the middle, tilts with a "!" when a question is waiting, hops while lanes are working, breathes slowly when everything is idle, and turns gray and shuts its eyes when the device loses the connection. Tap the amber banner to open the questions, open one to read it in full, answer, confirm, and OmO goes back to work.
 
 ## See it
 
-<img src="docs/media/demo.gif" width="320" alt="Demo: one question waiting, open it, approve, confirm, and the home screen turns green with three lanes working">
+<img src="docs/media/demo.gif" width="320" alt="Demo: one question waiting, open the list, open the question in full and scroll it, approve, confirm, and the home screen turns green with three lanes working">
 
-The same demo as [MP4](docs/media/demo.mp4) (20 s). Captured on a Toss Front (800x1280, Android 13) from a fixture feed with made-up lanes and questions; see [Regenerating the media](#regenerating-the-media).
+The same demo as [MP4](docs/media/demo.mp4) (28 s). Captured on a Toss Front (800x1280, Android 13) from a fixture feed with made-up lanes and questions; see [Regenerating the media](#regenerating-the-media).
 
-| Needs an answer | Questions | Confirm before sending |
+| Needs an answer | Questions | The question in full |
 |---|---|---|
-| <img src="docs/media/home-asks.png" width="240" alt="Home with 3 questions waiting"> | <img src="docs/media/inbox.png" width="240" alt="Question cards: an approval and a multiple choice"> | <img src="docs/media/confirm.png" width="240" alt="Confirmation dialog: approve, send?"> |
-| **Working** | **All idle** | **Offline** |
-| <img src="docs/media/working.png" width="240" alt="Two lanes working, OmO hopping"> | <img src="docs/media/idle.png" width="240" alt="Everyone idle"> | <img src="docs/media/offline.png" width="240" alt="Connection lost, last screen kept with a red banner"> |
+| <img src="docs/media/home-asks.png" width="240" alt="Home with 3 questions waiting"> | <img src="docs/media/inbox.png" width="240" alt="Compact question cards: kind, age, question, a two-line summary and an open button"> | <img src="docs/media/detail.png" width="240" alt="Question detail: headings, bullets, bold and code with a shortened commit id, answer buttons pinned at the bottom"> |
+| **Confirm before sending** | **Working** | **All idle** |
+| <img src="docs/media/confirm.png" width="240" alt="Confirmation dialog: approve, send?"> | <img src="docs/media/working.png" width="240" alt="Two lanes working, OmO hopping"> | <img src="docs/media/idle.png" width="240" alt="Everyone idle"> |
 
-All lanes, by urgency: <a href="docs/media/lanes.png">lanes.png</a>.
+Connection lost, last screen kept with a red banner: <a href="docs/media/offline.png">offline.png</a>. All lanes, by urgency: <a href="docs/media/lanes.png">lanes.png</a>.
 
 It has two parts:
 
 - `feed/`: a small [Bun](https://bun.sh) server that runs next to Dori, reads its state files, and serves a redacted `GET /status.json`. It accepts one write, `POST /asks/<id>/answer`, and only from devices you list.
-- `app/`: a Kotlin + Jetpack Compose app for any Android 13+ phone or tablet. It polls the feed every 7 seconds and shows an animated OmO character, the number of open questions, and the lanes that are working, waiting or blocked. Open questions appear as cards you can answer, or decline ("답 안 함"), after a confirmation screen.
+- `app/`: a Kotlin + Jetpack Compose app for any Android 13+ phone or tablet. It polls the feed every 7 seconds and shows an animated OmO character, the number of open questions, and the lanes that are working, waiting or blocked. Open questions appear as compact cards; open one to read its body with headings, bullets and code, then answer it, or decline ("답 안 함"), after a confirmation screen.
 
 The app talks to the feed over a private network. [Tailscale](https://tailscale.com) (or a self-hosted [Headscale](https://headscale.net)) is the recommended transport; the feed is never exposed publicly.
 
