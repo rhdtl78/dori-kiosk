@@ -10,6 +10,8 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "dev.dori.kiosk"
+        // -PapplicationIdSuffix=.demo installs a second copy beside the real one, as used to film docs/media.
+        applicationIdSuffix = providers.gradleProperty("applicationIdSuffix").orNull
         minSdk = 33
         targetSdk = 33
         versionCode = 1
