@@ -132,6 +132,17 @@ test('bodyBlocks shares one character budget and marks the cut', () => {
   expect(bodyBlocks('', 1500)).toEqual([]);
 });
 
+test('the card summary skips a leading heading and joins the body lines', () => {
+  expect(askCard(ask({ body: '*병합 승인 요청*\n• CI 통과, 리뷰 2건\n• cc bob@x.com\n*다음*\n그냥 문장' }))?.summary)
+    .toBe('CI 통과, 리뷰 2건 · cc [email] · 그냥 문장');
+  expect(askCard(ask({ body: '첫 줄 `a1b2c3d`\n둘째 줄' }))?.summary).toBe('첫 줄 a1b2c3d · 둘째 줄');
+  expect(askCard(ask({ body: '*제목만 있음*' }))?.summary).toBe('제목만 있음');
+  expect(askCard(ask({ body: '' }))?.summary).toBe('');
+  const long = askCard(ask({ body: Array.from({ length: 20 }, (_, i) => `• 항목 ${i} ${'가'.repeat(20)}`).join('\n') }))?.summary ?? '';
+  expect(long.length).toBe(200);
+  expect(long.endsWith('…')).toBe(true);
+});
+
 test('askCard carries the body as redacted blocks', () => {
   const card = askCard(ask({ body: '*제목*\n• cc bob@x.com' }));
   expect(card?.blocks).toEqual([

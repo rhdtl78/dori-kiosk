@@ -16,6 +16,7 @@ import java.net.URL
     val question: String,
     val body: String = "",
     val blocks: List<Block> = emptyList(),
+    val summary: String = "",
     val options: List<String> = emptyList(),
     val askedAt: String? = null,
 )

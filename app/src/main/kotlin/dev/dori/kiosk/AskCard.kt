@@ -103,8 +103,9 @@ fun AskCardView(ask: AskCard, canAnswer: Boolean, openDetail: () -> Unit, modifi
     ElevatedCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AskHeader(ask)
-            ask.bodyBlocks().firstOrNull()?.let {
-                Text(styled(it.spans).text, fontSize = 18.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = BODY)
+            // The feed's summary skips a leading heading; a feed without it falls back to the first body line.
+            ask.summary.ifBlank { ask.bodyBlocks().firstOrNull()?.let { styled(it.spans).text }.orEmpty() }.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontSize = 18.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = BODY)
             }
             FilledTonalButton(onClick = openDetail, modifier = TAP.fillMaxWidth()) {
                 Text(if (canAnswer) "자세히 보고 답하기 ›" else "자세히 보기 ›", fontSize = 20.sp)
