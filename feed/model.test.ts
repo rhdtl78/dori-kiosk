@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { askCard, buildFeed, laneState, type AskInput } from './model.ts';
-import { plainText, redact } from './redact.ts';
+import { bodyBlocks, plainText, redact } from './redact.ts';
 
 const ask = (over: Partial<AskInput> = {}): AskInput => ({
   id: 'demo-pr3', kind: 'approve', question: 'q', body: '', options: [], askedAt: '2026-12-11T00:00:00Z', ...over,
@@ -60,6 +60,80 @@ test('askCard redacts every text field after plain-text conversion', () => {
   expect(card.body.startsWith('리뷰어 [email], 토큰 [token], ')).toBe(true);
   expect(card.body.length).toBe(400);
   expect(card.options).toEqual(['승인 링크', '[email] 에게 넘기기']);
+});
+
+test('bodyBlocks keeps headings, bullets, bold and code from Slack mrkdwn', () => {
+  const blocks = bodyBlocks([
+    '*병합 승인 요청* (되돌리기 어려움)',
+    '• 올릴 것: 커밋 `a1b2c3d` 하나, *파일 41개*',
+    '',
+    '- <https://x.io/pr/3|PR #3> &amp; 테스트 통과',
+    '그냥 문장',
+    '*새 저장소 `demo/kiosk` 만들기*',
+  ].join('\n'), 1500);
+  expect(blocks).toEqual([
+    { kind: 'heading', spans: [{ text: '병합 승인 요청', style: 'bold' }, { text: ' (되돌리기 어려움)' }] },
+    { kind: 'bullet', spans: [{ text: '올릴 것: 커밋 ' }, { text: 'a1b2c3d', style: 'code' }, { text: ' 하나, ' }, { text: '파일 41개', style: 'bold' }] },
+    { kind: 'bullet', spans: [{ text: 'PR #3 & 테스트 통과' }] },
+    { kind: 'text', spans: [{ text: '그냥 문장' }] },
+    { kind: 'heading', spans: [{ text: '새 저장소 demo/kiosk 만들기', style: 'bold' }] },
+  ]);
+});
+
+test('bodyBlocks masks secrets in every span, even when markup splits them', () => {
+  const blocks = bodyBlocks([
+    '*리뷰어 bob@corp.io*',
+    '• 토큰 `Ab3dEf7hIj9lMn2pQr5tUv8x` 주소 <https://ci.io/run/1>',
+    '쪼개진 `abcdefghijkl`mnopqrstuvwxyz0123 메일 *bob*@corp.io',
+    '```',
+    'export KEY=Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2', // gitleaks:allow (made-up token the test proves is masked)
+    '```',
+  ].join('\n'), 1500);
+  const text = JSON.stringify(blocks);
+  for (const leak of ['corp.io', 'Ab3dEf7h', 'ci.io', 'mnopqrstuvwxyz0123', 'Zz9Yy8']) expect(text).not.toContain(leak);
+  expect(text).toContain('[email]');
+  expect(text).toContain('[token]');
+  expect(text).toContain('[url]');
+  expect(blocks.at(-1)).toEqual({ kind: 'text', spans: [{ text: 'export KEY=[token]', style: 'code' }] });
+});
+
+test('a 40-hex commit id in a code span shows its short form; plain-text and 64-hex ones stay masked', () => {
+  const sha1 = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const sha256 = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678a1b2c3d4e5f60718293a4b5c';
+  const [code, plain, long, upper, glued] = bodyBlocks([
+    `• 커밋 \`${sha1}\``,
+    `• 커밋 ${sha1}`,
+    `• 해시 \`${sha256}\``,
+    `• 대문자 \`${sha1.toUpperCase()}\``,
+    `• 붙음 \`${sha1}\`x9`,
+  ].join('\n'), 1500);
+  expect(code?.spans).toEqual([{ text: '커밋 ' }, { text: 'a1b2c3d…', style: 'code' }]);
+  expect(plain?.spans).toEqual([{ text: '커밋 [token]' }]);
+  expect(long?.spans.at(-1)).toEqual({ text: '[token]', style: 'code' });
+  expect(upper?.spans.at(-1)).toEqual({ text: '[token]', style: 'code' });
+  expect(JSON.stringify(glued)).not.toContain('a1b2c3d');
+  for (const line of [`• \`ref:\`${sha1}`, `• ref:\`${sha1}\``]) {
+    const [joined] = bodyBlocks(line, 1500);
+    expect(joined?.spans).toEqual([{ text: 'ref:[token]' }]);
+  }
+  expect(askCard(ask({ body: `\`${sha1}\`` }))?.body).toBe('[token]');
+});
+
+test('bodyBlocks shares one character budget and marks the cut', () => {
+  const blocks = bodyBlocks(Array.from({ length: 30 }, (_, i) => `• 항목 ${i} ${'가'.repeat(40)}`).join('\n'), 300);
+  const chars = blocks.flatMap((b) => b.spans).reduce((n, s) => n + s.text.length, 0);
+  expect(chars).toBeLessThanOrEqual(301);
+  expect(blocks.at(-1)?.spans.at(-1)?.text.endsWith('…')).toBe(true);
+  expect(bodyBlocks(Array.from({ length: 60 }, (_, i) => `${i}`).join('\n'), 1500)).toHaveLength(40);
+  expect(bodyBlocks('', 1500)).toEqual([]);
+});
+
+test('askCard carries the body as redacted blocks', () => {
+  const card = askCard(ask({ body: '*제목*\n• cc bob@x.com' }));
+  expect(card?.blocks).toEqual([
+    { kind: 'heading', spans: [{ text: '제목', style: 'bold' }] },
+    { kind: 'bullet', spans: [{ text: 'cc [email]' }] },
+  ]);
 });
 
 test('buildFeed redacts lane keys too', () => {
