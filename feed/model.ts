@@ -46,6 +46,74 @@ export function askCard(a: AskInput): AskCard | undefined {
   };
 }
 
+// A settled ask as stored: the ask's own fields plus its outcome file, whose fields are checked here.
+export interface SettledInput {
+  id: string;
+  kind: string;
+  question: string;
+  askedAt: string | null;
+  outcome: { answer?: unknown; cancelled?: unknown; by?: unknown; via?: unknown; at: string };
+}
+
+// `declined` is the owner choosing not to answer; `withdrawn` is the lead cancelling its own question.
+export type SettledResult = 'answered' | 'declined' | 'withdrawn';
+
+// A recently settled ask, shown disabled under the open ones. `answer` is the chosen labels or the text, redacted;
+// an approve shows only its `decision`, never the reason.
+export interface SettledCard {
+  id: string;
+  kind: string;
+  question: string;
+  askedAt: string | null;
+  settledAt: string;
+  result: SettledResult;
+  decision: 'approve' | 'deny' | null;
+  answer: string;
+  via: string | null;
+}
+
+export const SETTLED_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const SETTLED_MAX = 10;
+// The surface name rule of `dori ask answer --via`.
+const VIA = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+function answerSummary(answer: unknown): Pick<SettledCard, 'decision' | 'answer'> {
+  const a = typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
+  if (a.decision === 'approve' || a.decision === 'deny') return { decision: a.decision, answer: '' };
+  const text = typeof a.choice === 'string' ? a.choice
+    : Array.isArray(a.choices) ? a.choices.filter((c) => typeof c === 'string').join(', ')
+    : typeof a.text === 'string' ? a.text
+    : '';
+  return { decision: null, answer: redact(plainText(text)) };
+}
+
+export function settledCard(s: SettledInput): SettledCard | undefined {
+  if (!ASK_ID.test(s.id)) return undefined;
+  const o = s.outcome;
+  const result: SettledResult = o.cancelled === true ? (o.by === 'owner' ? 'declined' : 'withdrawn') : 'answered';
+  return {
+    id: s.id,
+    kind: s.kind,
+    question: redact(plainText(s.question), QUESTION_MAX),
+    askedAt: s.askedAt,
+    settledAt: o.at,
+    result,
+    ...(result === 'answered' ? answerSummary(o.answer) : { decision: null, answer: '' }),
+    via: typeof o.via === 'string' && VIA.test(o.via) ? o.via : null,
+  };
+}
+
+// Asks settled within the window before `now`, newest first, capped.
+function recentlySettled(now: Date, settled: SettledInput[]): SettledCard[] {
+  const since = now.getTime() - SETTLED_WINDOW_MS;
+  return settled
+    .map((s) => ({ s, at: Date.parse(s.outcome.at) }))
+    .filter(({ at }) => at >= since && at <= now.getTime())
+    .sort((a, b) => b.at - a.at)
+    .flatMap(({ s }) => settledCard(s) ?? [])
+    .slice(0, SETTLED_MAX);
+}
+
 export interface HostInput {
   load1: number;
   memUsedPct: number;
@@ -56,7 +124,8 @@ export interface StatusFeed {
   generatedAt: string;
   host: HostInput;
   lanes: { key: string; title: string; state: LaneState; lastReportKind: string | null; lastReportAt: string | null }[];
-  asks: { pending: number | null; items: AskCard[] };
+  // `pending` and `items` are the open asks only; `settled` lists recently settled ones for context.
+  asks: { pending: number | null; items: AskCard[]; settled: SettledCard[] };
   counts: Record<LaneState, number>;
 }
 
@@ -70,7 +139,7 @@ export function laneState(l: LaneInput): LaneState {
 }
 
 // `asks` is null when the asks could not be read at all, which the app shows as an unknown count.
-export function buildFeed(now: Date, host: HostInput, lanes: LaneInput[], asks: AskInput[] | null): StatusFeed {
+export function buildFeed(now: Date, host: HostInput, lanes: LaneInput[], asks: AskInput[] | null, settled: SettledInput[] = []): StatusFeed {
   const counts: Record<LaneState, number> = { working: 0, waiting: 0, idle: 0, blocked: 0, paused: 0, done: 0 };
   const out = lanes.flatMap((l) => {
     const state = laneState(l);
@@ -85,5 +154,11 @@ export function buildFeed(now: Date, host: HostInput, lanes: LaneInput[], asks: 
     }];
   });
   const items = (asks ?? []).flatMap((a) => askCard(a) ?? []).sort((a, b) => (a.askedAt ?? '').localeCompare(b.askedAt ?? ''));
-  return { generatedAt: now.toISOString(), host, lanes: out, asks: { pending: asks ? asks.length : null, items }, counts };
+  return {
+    generatedAt: now.toISOString(),
+    host,
+    lanes: out,
+    asks: { pending: asks ? asks.length : null, items, settled: recentlySettled(now, settled) },
+    counts,
+  };
 }

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { loadavg, totalmem, freemem, uptime } from 'node:os';
 import { join } from 'node:path';
 import type { FeedConfig } from './config.ts';
-import { buildFeed, type AskInput, type LaneInput, type StatusFeed } from './model.ts';
+import { buildFeed, type AskInput, type LaneInput, type SettledInput, type StatusFeed } from './model.ts';
 
 export interface Sources {
   stateDir: string;
@@ -48,6 +48,8 @@ interface StoredAsk {
 
 interface AskState {
   pending: AskInput[];
+  // Every settled ask with a readable outcome time; buildFeed keeps the recent ones.
+  settled: SettledInput[];
   // Per Slack thread ts: the latest outcome time and whether an ask there is still open.
   threads: Map<string, { settledAt: string; open: boolean }>;
 }
@@ -59,15 +61,19 @@ function readAsks(stateDir: string): AskState | undefined {
     const dir = join(stateDir, 'asks');
     const files = readdirSync(dir);
     const outcomes = new Set(files.filter((f) => f.endsWith('.outcome.json')).map((f) => f.slice(0, -'.outcome.json'.length)));
-    const state: AskState = { pending: [], threads: new Map() };
+    const state: AskState = { pending: [], settled: [], threads: new Map() };
     for (const f of files) {
       if (!f.endsWith('.json') || f.endsWith('.outcome.json')) continue;
       const id = f.slice(0, -'.json'.length);
       const ask = soft(() => JSON.parse(readFileSync(join(dir, f), 'utf8')) as StoredAsk) ?? {};
       const thread = ask.threadTs ? (state.threads.get(ask.threadTs) ?? { settledAt: '', open: false }) : undefined;
       if (outcomes.has(id)) {
-        const at = soft(() => (JSON.parse(readFileSync(join(dir, `${id}.outcome.json`), 'utf8')) as { at?: string }).at) ?? '';
+        const outcome = soft(() => JSON.parse(readFileSync(join(dir, `${id}.outcome.json`), 'utf8')) as Partial<SettledInput['outcome']> | null);
+        const at = typeof outcome?.at === 'string' ? outcome.at : '';
         if (thread && at > thread.settledAt) thread.settledAt = at;
+        if (outcome && at) {
+          state.settled.push({ id, kind: ask.kind ?? '', question: ask.question ?? '', askedAt: ask.askedAt ?? null, outcome: { ...outcome, at } });
+        }
       } else {
         if (thread) thread.open = true;
         state.pending.push({
@@ -113,5 +119,5 @@ export async function collect(sources: Sources, now = new Date()): Promise<Statu
     memUsedPct: Math.round(((total - freemem()) / total) * 100),
     uptimeDays: Math.floor(uptime() / 86400),
   };
-  return buildFeed(now, host, lanes, asks?.pending ?? null);
+  return buildFeed(now, host, lanes, asks?.pending ?? null, asks?.settled);
 }

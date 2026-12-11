@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { askCard, buildFeed, laneState, type AskInput } from './model.ts';
+import { askCard, buildFeed, laneState, settledCard, type AskInput, type SettledInput } from './model.ts';
 import { bodyBlocks, plainText, redact } from './redact.ts';
 
 const ask = (over: Partial<AskInput> = {}): AskInput => ({
@@ -7,6 +7,10 @@ const ask = (over: Partial<AskInput> = {}): AskInput => ({
 });
 
 const host = { load1: 1, memUsedPct: 40, uptimeDays: 3 };
+
+const settled = (id: string, at: string, outcome: Partial<SettledInput['outcome']> = { answer: { decision: 'approve', reason: '' } }): SettledInput => ({
+  id, kind: 'approve', question: `q ${id}`, askedAt: '2026-12-10T00:00:00Z', outcome: { ...outcome, at },
+});
 
 test('redact masks emails, urls and token-like strings and caps length', () => {
   expect(redact('mail a.b@corp.co.kr now')).toBe('mail [email] now');
@@ -166,5 +170,36 @@ test('ask ids pass unchanged, and a card whose id is not an ask id is dropped', 
 
 test('unreadable asks give an unknown count and no cards', () => {
   const feed = buildFeed(new Date(0), host, [], null);
-  expect(feed.asks).toEqual({ pending: null, items: [] });
+  expect(feed.asks).toEqual({ pending: null, items: [], settled: [] });
+});
+
+test('settled asks from the last 24 h follow the open ones newest first, at most 10, without changing pending', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const recent = Array.from({ length: 12 }, (_, i) => settled(`done-${i}`, new Date(now.getTime() - (i + 1) * 60_000).toISOString()));
+  const feed = buildFeed(now, host, [], [ask({ id: 'open-1' })], [
+    settled('too-old', '2026-12-10T11:59:00Z'),
+    settled('bad-time', 'yesterday'),
+    settled('future', '2026-12-11T12:05:00Z'),
+    settled('Bad Id', '2026-12-11T11:59:30Z'),
+    ...recent.reverse(),
+  ]);
+  expect(feed.asks.pending).toBe(1);
+  expect(feed.asks.items.map((a) => a.id)).toEqual(['open-1']);
+  expect(feed.asks.settled.map((a) => a.id)).toEqual(Array.from({ length: 10 }, (_, i) => `done-${i}`));
+  expect(feed.asks.settled.map((a) => a.id)).not.toContain('too-old');
+  expect(buildFeed(now, host, [], [], [settled('edge', '2026-12-10T12:00:00Z')]).asks.settled.map((a) => a.id)).toEqual(['edge']);
+});
+
+test('settledCard summarizes the outcome: redacted answer, approve without its reason, declined, withdrawn, checked via', () => {
+  const at = '2026-12-11T00:00:00Z';
+  expect(settledCard({ ...settled('a1', at, { answer: { decision: 'deny', reason: 'ask bob@corp.io first' }, via: 'kiosk' }), question: '<https://x.io|https://x.io> 병합할까?' }))
+    .toEqual({ id: 'a1', kind: 'approve', question: '[url] 병합할까?', askedAt: '2026-12-10T00:00:00Z', settledAt: at, result: 'answered', decision: 'deny', answer: '', via: 'kiosk' });
+  expect(settledCard(settled('c1', at, { answer: { choice: '<https://x.io|링크> 먼저' } }))).toMatchObject({ result: 'answered', decision: null, answer: '링크 먼저', via: null });
+  expect(settledCard(settled('m1', at, { answer: { choices: ['설정', 'x@y.io'] } }))?.answer).toBe('설정, [email]');
+  expect(settledCard(settled('t1', at, { answer: { text: 'key Ab3dEf7hIj9lMn2pQr5tUv8x' } }))?.answer).toBe('key [token]');
+  expect(settledCard(settled('d1', at, { cancelled: true, by: 'owner', via: 'kiosk', answer: { text: 'ignored' } })))
+    .toMatchObject({ result: 'declined', decision: null, answer: '', via: 'kiosk' });
+  expect(settledCard(settled('w1', at, { cancelled: true }))).toMatchObject({ result: 'withdrawn', answer: '' });
+  expect(settledCard(settled('v1', at, { answer: { choice: 'a' }, via: 'Bad Via!' }))?.via).toBeNull();
+  expect(settledCard(settled('x@corp.io', at))).toBeUndefined();
 });

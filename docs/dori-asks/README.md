@@ -35,7 +35,7 @@ An ask id matches `^[A-Za-z0-9_-]{1,64}$`. Every file name is built from a check
 
 **Create-once rule.** `<id>.json` (at creation), `<id>.outcome.json`, `<id>.via` and `<id>.relayed` are created by writing a temporary file in the same directory and hard-linking it to the final name (`link(2)`), then removing the temporary file. `link` fails with `EEXIST` for every writer but the first, in any process, so a double tap, a redelivered event, or a cancel racing an answer settles an ask exactly once. Readers never see a half-written file. A plain `open(O_CREAT|O_EXCL)` followed by a write does not give that guarantee, because a reader can see the empty file.
 
-An ask is **open** while it has no outcome file, and **settled** once it has one. The kiosk lists open asks as cards.
+An ask is **open** while it has no outcome file, and **settled** once it has one. The kiosk lists open asks as cards and, below them and disabled, the asks settled in the last 24 hours (at most 10, newest first by the outcome's `at`).
 
 ### Ask record: `<id>.json`
 
@@ -82,7 +82,7 @@ An answer:
 | `text` | `{"text":"<text>"}` |
 | `approve` | `{"decision":"approve"\|"deny","reason":"<trimmed text, may be empty>"}` |
 
-`user` is the messenger user who clicked, or the surface name for an answer from another surface. `via` is present only for an answer from another surface and names it.
+`user` is the messenger user who clicked, or the surface name for an answer from another surface. `via` is present only for an answer from another surface and names it. `at` is the ISO time the ask was settled; an outcome without it is not shown among the recently settled asks. A settled card shows the decision of an `approve` (never its reason), the chosen labels or the text (redacted), and `via`.
 
 A cancellation (the owner-cancel parts, `by: "owner"` with `via`, are optional; see [Optional: the owner declines](#optional-the-owner-declines)):
 
