@@ -14,8 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val POLL_MS = 7_000L
 private val INK_BG = Color(0xFF0B0C0F)
@@ -50,14 +51,16 @@ class MainActivity : ComponentActivity() {
 private fun StatusScreen() {
     var feed by remember { mutableStateOf<Feed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    // A sent answer wakes the poll at once, so the list shows the ask settled instead of still open.
+    val wake = remember { Channel<Unit>(Channel.CONFLATED) }
     LaunchedEffect(Unit) {
         while (true) {
             runCatching { withContext(Dispatchers.IO) { fetchFeed(BuildConfig.FEED_URL) } }
                 .onSuccess { feed = it; error = null }
                 .onFailure { error = it.javaClass.simpleName }
-            delay(POLL_MS)
+            withTimeoutOrNull(POLL_MS) { wake.receive() }
         }
     }
     val f = feed
-    if (f == null) NoFeedScreen(error) else HomeScreen(f, error)
+    if (f == null) NoFeedScreen(error) else HomeScreen(f, error, refresh = { wake.trySend(Unit) })
 }

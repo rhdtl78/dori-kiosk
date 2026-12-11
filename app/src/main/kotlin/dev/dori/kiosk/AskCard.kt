@@ -34,6 +34,8 @@ private val DECLINE = Pending("답하지 않으면 이 답을 기다리던 작�
 private val TAP = Modifier.heightIn(min = 56.dp)
 private val BODY = Color(0xFFD5DAE0)
 private val CODE_BG = Color(0xFF2E333B)
+private val SETTLED_BG = Color(0xFF15181D)
+private val SETTLED_INK = Color(0xFFB8C0C8)
 
 private fun kindLabel(kind: String) = when (kind) {
     "approve" -> "승인"
@@ -43,8 +45,8 @@ private fun kindLabel(kind: String) = when (kind) {
     else -> kind.ifEmpty { "질문" }
 }
 
-private fun resultLabel(status: Int?, decline: Boolean): String = when (status) {
-    200 -> if (decline) "답하지 않기로 했어. 곧 목록에서 사라져" else "보냈어. 곧 목록에서 사라져"
+// A 200 (answered, cancelled or already so by this device) leaves the detail screen, so only failures get a label.
+private fun failureLabel(status: Int?): String = when (status) {
     409 -> "이미 다른 답이 있어"
     403 -> "이 기기에서는 보낼 수 없어"
     404 -> "이미 없어진 질문이야"
@@ -112,7 +114,7 @@ fun AskCardView(ask: AskCard, canAnswer: Boolean, openDetail: () -> Unit, modifi
 }
 
 @Composable
-fun AskDetailScreen(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, onClose: () -> Unit) {
+fun AskDetailScreen(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, onClose: () -> Unit, onSettled: () -> Unit) {
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,14 +129,14 @@ fun AskDetailScreen(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, onClos
         }
         Surface(color = Color(0xFF15181D), tonalElevation = 3.dp) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AskAnswerArea(ask, canAnswer, canCancel)
+                AskAnswerArea(ask, canAnswer, canCancel, onSettled)
             }
         }
     }
 }
 
 @Composable
-private fun AskAnswerArea(ask: AskCard, canAnswer: Boolean, canCancel: Boolean) {
+private fun AskAnswerArea(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, onSettled: () -> Unit) {
     var pending by remember(ask.id) { mutableStateOf<Pending?>(null) }
     var sending by remember(ask.id) { mutableStateOf(false) }
     var result by remember(ask.id) { mutableStateOf<String?>(null) }
@@ -161,9 +163,9 @@ private fun AskAnswerArea(ask: AskCard, canAnswer: Boolean, canCancel: Boolean) 
                     sending = true
                     scope.launch {
                         val status = runCatching { withContext(Dispatchers.IO) { postAnswer(BuildConfig.FEED_URL, ask.id, p.body) } }.getOrNull()
-                        result = resultLabel(status, p.decline)
                         sending = false
                         pending = null
+                        if (status == 200) onSettled() else { result = failureLabel(status) }
                     }
                 }) { Text(if (sending) "보내는 중…" else if (p.decline) "답 안 함" else "보내기", fontSize = 20.sp) }
             },
@@ -206,6 +208,37 @@ private fun AnswerControls(ask: AskCard, enabled: Boolean, choose: (Pending) -> 
             }) { Text(if (ordered.isEmpty()) "보낼 항목을 골라 줘" else "선택한 ${ordered.size}개 보내기", fontSize = 20.sp) }
         }
         else -> SlackOnly(ask)
+    }
+}
+
+private fun settledLine(ask: SettledAsk): String = when (ask.result) {
+    "declined" -> "답 안 함"
+    "withdrawn" -> "질문이 취소됨"
+    else -> listOfNotNull(
+        "답함",
+        when (ask.decision) {
+            "approve" -> "승인"
+            "deny" -> "거절"
+            else -> ask.answer.ifBlank { null }
+        },
+        ask.via?.let { "via $it" },
+    ).joinToString(" · ")
+}
+
+// A settled ask: greyed, with no controls and no detail screen.
+@Composable
+fun SettledCardView(ask: SettledAsk, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = SETTLED_BG, contentColor = MUTED) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = MaterialTheme.shapes.small, color = CODE_BG) {
+                    Text(kindLabel(ask.kind), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MUTED)
+                }
+                Text(ageLabel(ask.settledAt), fontSize = 17.sp, color = MUTED)
+            }
+            Text(ask.question, fontSize = 20.sp, lineHeight = 27.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MUTED)
+            Text(settledLine(ask), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = SETTLED_INK)
+        }
     }
 }
 

@@ -19,7 +19,18 @@ import java.net.URL
     val options: List<String> = emptyList(),
     val askedAt: String? = null,
 )
-@Serializable data class Asks(val pending: Int? = null, val items: List<AskCard> = emptyList())
+// A recently settled ask, shown disabled under the open ones; `result` is answered, declined or withdrawn.
+@Serializable data class SettledAsk(
+    val id: String,
+    val kind: String,
+    val question: String,
+    val settledAt: String? = null,
+    val result: String = "answered",
+    val decision: String? = null,
+    val answer: String = "",
+    val via: String? = null,
+)
+@Serializable data class Asks(val pending: Int? = null, val items: List<AskCard> = emptyList(), val settled: List<SettledAsk> = emptyList())
 @Serializable data class Feed(val generatedAt: String, val host: Host, val lanes: List<Lane>, val asks: Asks, val counts: Map<String, Int>, val canAnswer: Boolean = false, val canCancel: Boolean = false)
 
 private val json = Json { ignoreUnknownKeys = true }
