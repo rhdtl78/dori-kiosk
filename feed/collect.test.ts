@@ -61,7 +61,7 @@ test('answered and cancelled asks are not pending', async () => {
   }
   const feed = await collect({ stateDir: dir, listPanes: panes });
   expect(feed.asks.pending).toBe(1);
-  expect(feed.asks.items).toEqual([{ id: 'open', kind: '', question: '', body: '', options: [], askedAt: null }]);
+  expect(feed.asks.items).toEqual([{ id: 'open', kind: '', question: '', body: '', blocks: [], options: [], askedAt: null }]);
 });
 
 test('an ask settled in the lane thread after its question clears waiting; an open one keeps it', async () => {

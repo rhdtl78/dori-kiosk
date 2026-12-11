@@ -60,7 +60,7 @@ An ask is **open** while it has no outcome file, and **settled** once it has one
 | `question` | yes | the question in your messenger's markup; the kiosk converts Slack mrkdwn to plain text and redacts it |
 | `options` | yes | option labels for `choice` and `multi`, `[]` otherwise; labels are distinct |
 | `allowOther` | no | a `choice` ask also takes a typed answer in the messenger; the kiosk never offers it |
-| `body` | no | longer context |
+| `body` | no | longer context in your messenger's markup; the kiosk keeps Slack mrkdwn line structure (a line starting with `*bold*` becomes a heading, `•` or `-` lines become bullets, `*bold*` and `` `code` `` spans stay marked), redacts every piece, and shows up to 1500 characters |
 | `threadTs` | no | the thread the question was posted in; the kiosk uses it to clear a lane's "waiting" state once every ask in that thread is settled |
 | `askedAt` | yes | ISO time the ask was created; the kiosk sorts cards by it |
 | `posted` | after posting | where the message landed; an ask without `posted` cannot be answered yet |

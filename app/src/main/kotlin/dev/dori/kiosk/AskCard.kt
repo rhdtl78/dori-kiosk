@@ -1,14 +1,23 @@
 package dev.dori.kiosk
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +32,8 @@ private data class Pending(val shown: String, val body: JsonObject, val decline:
 private val DECLINE = Pending("답하지 않으면 이 답을 기다리던 작업은 진행되지 않아", JsonObject(mapOf("cancel" to JsonPrimitive(true))), decline = true)
 
 private val TAP = Modifier.heightIn(min = 56.dp)
+private val BODY = Color(0xFFD5DAE0)
+private val CODE_BG = Color(0xFF2E333B)
 
 private fun kindLabel(kind: String) = when (kind) {
     "approve" -> "승인"
@@ -44,32 +55,96 @@ private fun resultLabel(status: Int?, decline: Boolean): String = when (status) 
 private fun decision(value: String, reason: String) =
     JsonObject(mapOf("decision" to JsonPrimitive(value), "reason" to JsonPrimitive(reason.trim())))
 
+// The body as the feed laid it out; a feed without `blocks` still sends the plain `body`.
+private fun AskCard.bodyBlocks(): List<Block> =
+    blocks.ifEmpty { body.lines().filter { it.isNotBlank() }.map { Block("text", listOf(Span(it))) } }
+
+private fun styled(spans: List<Span>): AnnotatedString = buildAnnotatedString {
+    spans.forEach { s ->
+        when (s.style) {
+            "bold" -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(s.text) }
+            "code" -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = CODE_BG, color = Color.White)) { append("\u2009${s.text}\u2009") }
+            else -> append(s.text)
+        }
+    }
+}
+
 @Composable
-fun AskCardView(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, modifier: Modifier = Modifier) {
+private fun AskBody(blocks: List<Block>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEachIndexed { i, b ->
+            when (b.kind) {
+                "heading" -> Text(styled(b.spans), Modifier.padding(top = if (i == 0) 0.dp else 6.dp), fontSize = 19.sp, lineHeight = 26.sp, color = Color.White)
+                "bullet" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("•", fontSize = 18.sp, lineHeight = 26.sp, color = AMBER, fontWeight = FontWeight.Bold)
+                    Text(styled(b.spans), fontSize = 18.sp, lineHeight = 26.sp, color = BODY)
+                }
+                else -> Text(styled(b.spans), fontSize = 18.sp, lineHeight = 26.sp, color = BODY)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskHeader(ask: AskCard, questionSize: Int = 23) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = MaterialTheme.shapes.small, color = AMBER) {
+            Text(kindLabel(ask.kind), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ON_AMBER)
+        }
+        Text(ageLabel(ask.askedAt), fontSize = 17.sp, color = MUTED)
+    }
+    Text(ask.question, fontSize = questionSize.sp, lineHeight = (questionSize + 7).sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun AskCardView(ask: AskCard, canAnswer: Boolean, openDetail: () -> Unit, modifier: Modifier = Modifier) {
+    ElevatedCard(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AskHeader(ask)
+            ask.bodyBlocks().firstOrNull()?.let {
+                Text(styled(it.spans).text, fontSize = 18.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = BODY)
+            }
+            FilledTonalButton(onClick = openDetail, modifier = TAP.fillMaxWidth()) {
+                Text(if (canAnswer) "자세히 보고 답하기 ›" else "자세히 보기 ›", fontSize = 20.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun AskDetailScreen(ask: AskCard, canAnswer: Boolean, canCancel: Boolean, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("질문 자세히", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = onClose, modifier = TAP) { Text("닫기", fontSize = 19.sp) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AskHeader(ask, questionSize = 26)
+            HorizontalDivider(color = CODE_BG)
+            AskBody(ask.bodyBlocks())
+            Spacer(Modifier.height(12.dp))
+        }
+        Surface(color = Color(0xFF15181D), tonalElevation = 3.dp) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AskAnswerArea(ask, canAnswer, canCancel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskAnswerArea(ask: AskCard, canAnswer: Boolean, canCancel: Boolean) {
     var pending by remember(ask.id) { mutableStateOf<Pending?>(null) }
     var sending by remember(ask.id) { mutableStateOf(false) }
     var result by remember(ask.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    ElevatedCard(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = MaterialTheme.shapes.small, color = AMBER) {
-                    Text(kindLabel(ask.kind), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ON_AMBER)
-                }
-                Text(ageLabel(ask.askedAt), fontSize = 17.sp, color = MUTED)
-            }
-            Text(ask.question, fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
-            if (ask.body.isNotBlank()) {
-                Text(ask.body, fontSize = 17.sp, lineHeight = 24.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, color = MUTED)
-            }
-            if (canAnswer) AnswerControls(ask, enabled = !sending) { pending = it } else SlackOnly(ask)
-            if (canCancel) {
-                TextButton(enabled = !sending, modifier = TAP.fillMaxWidth(), onClick = { pending = DECLINE }) { Text("답 안 함", fontSize = 19.sp, color = MUTED) }
-            }
-            result?.let { Text(it, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TEAL) }
-        }
+    if (canAnswer) AnswerControls(ask, enabled = !sending) { pending = it } else SlackOnly(ask)
+    if (canCancel) {
+        TextButton(enabled = !sending, modifier = TAP.fillMaxWidth(), onClick = { pending = DECLINE }) { Text("답 안 함", fontSize = 19.sp, color = MUTED) }
     }
+    result?.let { Text(it, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TEAL) }
 
     pending?.let { p ->
         AlertDialog(

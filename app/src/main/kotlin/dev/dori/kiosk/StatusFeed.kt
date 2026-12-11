@@ -8,7 +8,17 @@ import java.net.URL
 
 @Serializable data class Host(val load1: Double, val memUsedPct: Int, val uptimeDays: Int)
 @Serializable data class Lane(val key: String, val title: String, val state: String, val lastReportKind: String? = null, val lastReportAt: String? = null)
-@Serializable data class AskCard(val id: String, val kind: String, val question: String, val body: String = "", val options: List<String> = emptyList(), val askedAt: String? = null)
+@Serializable data class Span(val text: String, val style: String? = null)
+@Serializable data class Block(val kind: String, val spans: List<Span> = emptyList())
+@Serializable data class AskCard(
+    val id: String,
+    val kind: String,
+    val question: String,
+    val body: String = "",
+    val blocks: List<Block> = emptyList(),
+    val options: List<String> = emptyList(),
+    val askedAt: String? = null,
+)
 @Serializable data class Asks(val pending: Int? = null, val items: List<AskCard> = emptyList())
 @Serializable data class Feed(val generatedAt: String, val host: Host, val lanes: List<Lane>, val asks: Asks, val counts: Map<String, Int>, val canAnswer: Boolean = false, val canCancel: Boolean = false)
 
