@@ -2,7 +2,7 @@
 // filmed without showing anyone's real work. It is not the feed: it reads no dori state, records answers nowhere,
 // and listens on loopback only (reach it from a device with `adb reverse`). Usage:
 //   bun docs/media/fixture-feed.ts [--scene asks|demo|working|idle] [--port 8788]
-import { buildFeed, type AskInput, type LaneInput } from '../../feed/model.ts';
+import { buildFeed, type AskInput, type LaneInput, type SettledInput } from '../../feed/model.ts';
 
 interface FakeLane {
   key: string;
@@ -92,8 +92,9 @@ const minutesAgo = (m: number) => new Date(started - m * 60_000).toISOString();
 
 const { asks: openIds, working } = SCENES[scene as Scene];
 const open = new Set<string>(openIds);
-// A lane whose question was answered goes back to work, as it would after the owner replies.
-const answered = new Set<string>();
+// A lane whose question was answered goes back to work, as it would after the owner replies; the answer is listed
+// under the open questions like a settled ask.
+const answered = new Map<string, SettledInput['outcome']>();
 
 function lanes(): LaneInput[] {
   return LANES.map((l) => {
@@ -113,6 +114,13 @@ function asks(): AskInput[] {
   return ASKS.filter((a) => open.has(a.id)).map(({ lane: _, minutesAgo: m, ...a }) => ({ ...a, askedAt: minutesAgo(m) }));
 }
 
+function settled(): SettledInput[] {
+  return ASKS.flatMap(({ id, kind, question, minutesAgo: m }) => {
+    const outcome = answered.get(id);
+    return outcome ? [{ id, kind, question, askedAt: minutesAgo(m), outcome }] : [];
+  });
+}
+
 const ANSWER_PATH = /^\/asks\/([^/]+)\/answer$/;
 
 Bun.serve({
@@ -124,12 +132,15 @@ Bun.serve({
     if (answer) {
       const id = answer[1] ?? '';
       if (!open.delete(id)) return Response.json({ result: 'no-such-ask' }, { status: 404 });
-      answered.add(id);
-      console.log(`answered ${id}: ${JSON.stringify(await req.json().catch(() => null))}`);
-      return Response.json({ result: 'answered' });
+      const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+      const at = new Date().toISOString();
+      const cancel = body?.cancel === true;
+      answered.set(id, cancel ? { cancelled: true, by: 'owner', via: 'kiosk', at } : { answer: body, via: 'kiosk', at });
+      console.log(`answered ${id}: ${JSON.stringify(body)}`);
+      return Response.json({ result: cancel ? 'cancelled' : 'answered' });
     }
     if (req.method !== 'GET' || url.pathname !== '/status.json') return new Response('not found', { status: 404 });
-    const feed = buildFeed(new Date(), { load1: 1.42, memUsedPct: 38, uptimeDays: 12 }, lanes(), asks());
+    const feed = buildFeed(new Date(), { load1: 1.42, memUsedPct: 38, uptimeDays: 12 }, lanes(), asks(), settled());
     return Response.json({ ...feed, canAnswer: true, canCancel: true }, { headers: { 'cache-control': 'no-store' } });
   },
 });
