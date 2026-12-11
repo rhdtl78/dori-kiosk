@@ -1,6 +1,24 @@
 # dori-kiosk
 
+![dori-kiosk on a desk display: three questions waiting, the question cards, and two lanes at work](docs/media/hero.png)
+
 A wall or desk display for [Dori](https://github.com/sisyphuslabs/dori-superagent): an Android kiosk app that shows what your Dori lanes are doing and the questions waiting for you, and lets you answer them from the device.
+
+One look tells you whether Dori needs you. OmO, the character in the middle, tilts with a "!" when a question is waiting, hops while lanes are working, breathes slowly when everything is idle, and turns gray and shuts its eyes when the device loses the connection. Tap the amber banner to open the questions, answer one, confirm, and OmO goes back to work.
+
+## See it
+
+<img src="docs/media/demo.gif" width="320" alt="Demo: one question waiting, open it, approve, confirm, and the home screen turns green with three lanes working">
+
+The same demo as [MP4](docs/media/demo.mp4) (20 s). Captured on a Toss Front (800x1280, Android 13) from a fixture feed with made-up lanes and questions; see [Regenerating the media](#regenerating-the-media).
+
+| Needs an answer | Questions | Confirm before sending |
+|---|---|---|
+| <img src="docs/media/home-asks.png" width="240" alt="Home with 3 questions waiting"> | <img src="docs/media/inbox.png" width="240" alt="Question cards: an approval and a multiple choice"> | <img src="docs/media/confirm.png" width="240" alt="Confirmation dialog: approve, send?"> |
+| **Working** | **All idle** | **Offline** |
+| <img src="docs/media/working.png" width="240" alt="Two lanes working, OmO hopping"> | <img src="docs/media/idle.png" width="240" alt="Everyone idle"> | <img src="docs/media/offline.png" width="240" alt="Connection lost, last screen kept with a red banner"> |
+
+All lanes, by urgency: <a href="docs/media/lanes.png">lanes.png</a>.
 
 It has two parts:
 
@@ -136,9 +154,24 @@ The app works on any Android 13+ device. Notes for a specific device, the Toss F
 - App: `./gradlew assembleDebug -PfeedUrl=...`.
 - CI runs both on every pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Regenerating the media
+
+The screenshots and demo in `docs/media/` come from `docs/media/fixture-feed.ts`, a stand-in feed that serves made-up lanes and questions in the real feed's format. It reads no Dori state, accepts any answer and forgets it, and listens on loopback only.
+
+```sh
+bun docs/media/fixture-feed.ts --scene asks       # also: demo (one question), working, idle; stop it for offline
+./gradlew assembleDebug -PfeedUrl=http://127.0.0.1:8788/status.json -PapplicationIdSuffix=.demo
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # installs dev.dori.kiosk.demo beside the real app
+adb reverse tcp:8788 tcp:8788                              # the device reaches the fixture on its own loopback
+adb shell am start -n dev.dori.kiosk.demo/dev.dori.kiosk.MainActivity
+adb exec-out screencap -p > shot.png
+```
+
+Afterwards: `adb reverse --remove tcp:8788` and `adb uninstall dev.dori.kiosk.demo`.
+
 ## License
 
-MIT, see [LICENSE](LICENSE), except the OmO character art: `app/src/main/res/drawable/omo_icon.xml` is the OmO icon from [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent) under the Sustainable Use License 1.0, which allows personal and non-commercial use only. See [third_party/omo/NOTICE.md](third_party/omo/NOTICE.md). For commercial use, replace that drawable with your own art.
+MIT, see [LICENSE](LICENSE), except the OmO character art: `app/src/main/res/drawable/omo_icon.xml` is the OmO icon from [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent) under the Sustainable Use License 1.0, which allows personal and non-commercial use only. See [third_party/omo/NOTICE.md](third_party/omo/NOTICE.md). For commercial use, replace that drawable with your own art. The screenshots and demo in `docs/media/` show that art and fall under the same notice.
 
 ## 한국어 요약
 
