@@ -81,7 +81,8 @@ func Stop() {
 	}
 }
 
-// WaitUp waits until the node is connected and returns its address (IPv4 when it has one).
+// WaitUp waits until the node is connected and returns its IPv4 address, the one the feed's
+// FEED_DEVICES lists; a node without one is an error.
 func WaitUp(timeoutMs int) (string, error) {
 	s, _ := current()
 	if s == nil {
@@ -92,16 +93,19 @@ func WaitUp(timeoutMs int) (string, error) {
 	if _, err := s.Up(ctx); err != nil {
 		return "", err
 	}
-	return addr(s), nil
+	if ip := ipv4(s); ip != "" {
+		return ip, nil
+	}
+	return "", errors.New("tailnet: connected without an IPv4 address; the feed's FEED_DEVICES needs one")
 }
 
-// IP returns the node's address (IPv4 when it has one), or "" when it is stopped or has none yet.
+// IP returns the node's IPv4 address, or "" when it is stopped or has none.
 func IP() string {
 	s, _ := current()
 	if s == nil {
 		return ""
 	}
-	return addr(s)
+	return ipv4(s)
 }
 
 // Fetch sends one HTTP request through the node, waiting up to timeoutMs for the node to be up
@@ -139,13 +143,9 @@ func Fetch(method, url, contentType string, body []byte, timeoutMs int) (*Respon
 	return &Response{Status: res.StatusCode, Body: b}, nil
 }
 
-func addr(s *tsnet.Server) string {
-	ip4, ip6 := s.TailscaleIPs()
-	if ip4.IsValid() {
+func ipv4(s *tsnet.Server) string {
+	if ip4, _ := s.TailscaleIPs(); ip4.IsValid() {
 		return ip4.String()
-	}
-	if ip6.IsValid() {
-		return ip6.String()
 	}
 	return ""
 }

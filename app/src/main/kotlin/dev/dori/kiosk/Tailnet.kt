@@ -139,8 +139,10 @@ object EmbeddedTailnet {
     // The marker goes last, so a partial delete leaves the app enrolled (and still on the node) rather
     // than back on the system network with a node key left behind.
     private fun clear(): Boolean {
-        val others = dir.listFiles().orEmpty().filter { it != marker }
-        return others.all { it.deleteRecursively() } && (!marker.exists() || marker.delete()) && (!dir.exists() || dir.delete())
+        if (!dir.exists()) return true
+        // An unreadable directory is a failed delete, not an empty one.
+        val others = dir.listFiles()?.filter { it != marker } ?: return false
+        return others.all { it.deleteRecursively() } && (!marker.exists() || marker.delete()) && dir.delete()
     }
 
     private fun reasonOf(e: Throwable) = e.message ?: e.javaClass.simpleName
