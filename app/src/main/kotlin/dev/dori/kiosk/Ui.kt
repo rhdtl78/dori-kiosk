@@ -1,6 +1,7 @@
 package dev.dori.kiosk
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,16 +92,19 @@ fun StaleBanner(feed: Feed, error: String?) {
 }
 
 @Composable
-fun Footer(feed: Feed) {
-    Text("갱신 ${clockOf(feed.generatedAt)} · 서버 부하 ${feed.host.load1} · 메모리 ${feed.host.memUsedPct}%", fontSize = 15.sp, color = MUTED)
+fun Footer(feed: Feed, onLongPress: (() -> Unit)? = null) {
+    // A long press opens the tailnet settings without adding a control to the kiosk screen.
+    val press = if (onLongPress == null) Modifier else Modifier.pointerInput(onLongPress) { detectTapGestures(onLongPress = { onLongPress() }) }
+    Text("갱신 ${clockOf(feed.generatedAt)} · 서버 부하 ${feed.host.load1} · 메모리 ${feed.host.memUsedPct}%", press, fontSize = 15.sp, color = MUTED)
 }
 
 @Composable
-fun NoFeedScreen(error: String?) {
+fun NoFeedScreen(error: String?, openTailnet: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         OmoCharacter(if (error != null) Mood.OFFLINE else Mood.IDLE, 220.dp)
         Text(if (error != null) "Dori에 연결할 수 없어요" else "불러오는 중…", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         if (error != null) Text("Tailscale 연결을 확인해 주세요.\n7초마다 다시 시도해요.", fontSize = 19.sp, lineHeight = 27.sp, textAlign = TextAlign.Center, color = MUTED)
+        if (openTailnet != null) FilledTonalButton(onClick = openTailnet, modifier = Modifier.heightIn(min = 56.dp)) { Text("앱 내장 tailnet 설정", fontSize = 19.sp) }
     }
 }
 
@@ -119,7 +124,7 @@ fun NotConfiguredScreen() {
 }
 
 @Composable
-private fun ListScreen(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun ListScreen(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))

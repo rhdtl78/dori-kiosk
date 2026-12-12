@@ -2,4 +2,5 @@
 build/
 local.properties
 *.apk
+*.aar
 node_modules/

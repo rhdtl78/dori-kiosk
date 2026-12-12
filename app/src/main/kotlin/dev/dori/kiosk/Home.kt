@@ -23,13 +23,13 @@ private const val LANES_ON_HOME = 4
 private enum class Screen { HOME, INBOX, LANES }
 
 @Composable
-fun HomeScreen(feed: Feed, error: String?, refresh: () -> Unit) {
+fun HomeScreen(feed: Feed, error: String?, refresh: () -> Unit, openTailnet: (() -> Unit)?) {
     var screen by remember { mutableStateOf(Screen.HOME) }
     // The inbox stays open after the last answer, showing it settled; it closes when nothing is left to show.
     val shown = if (screen == Screen.INBOX && feed.asks.items.isEmpty() && feed.asks.settled.isEmpty()) Screen.HOME else screen
     if (shown != Screen.HOME) BackHandler { screen = Screen.HOME }
     when (shown) {
-        Screen.HOME -> AmbientScreen(feed, error, openInbox = { screen = Screen.INBOX }, openLanes = { screen = Screen.LANES })
+        Screen.HOME -> AmbientScreen(feed, error, openInbox = { screen = Screen.INBOX }, openLanes = { screen = Screen.LANES }, openTailnet)
         Screen.INBOX -> InboxScreen(feed, refresh) { screen = Screen.HOME }
         Screen.LANES -> LanesScreen(feed, error) { screen = Screen.HOME }
     }
@@ -44,7 +44,7 @@ private fun laneLine(feed: Feed): String =
         .ifEmpty { "새 질문이 오면 알려줄게" }
 
 @Composable
-private fun AmbientScreen(feed: Feed, error: String?, openInbox: () -> Unit, openLanes: () -> Unit) {
+private fun AmbientScreen(feed: Feed, error: String?, openInbox: () -> Unit, openLanes: () -> Unit, openTailnet: (() -> Unit)?) {
     val asks = feed.asks.items.size
     val mood = moodOf(feed, error)
     val tint by animateColorAsState(
@@ -74,7 +74,7 @@ private fun AmbientScreen(feed: Feed, error: String?, openInbox: () -> Unit, ope
                     Text(if (onHome.isEmpty()) "레인 ${lanes.size}개 모두 보기 ›" else "+${rest}개 레인 모두 보기 ›", fontSize = 19.sp, color = MUTED)
                 }
             }
-            Footer(feed)
+            Footer(feed, onLongPress = openTailnet)
         }
     }
 }
