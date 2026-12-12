@@ -52,7 +52,7 @@ The UI text is in Korean.
   Stock dori-superagent may not have asks yet. Without them the kiosk shows lanes, the question count reads `?`, and answering stays off. To add them to your own dori, [docs/dori-asks/](docs/dori-asks/) has the specification, a ready-to-paste [prompt](docs/dori-asks/PROMPT.md) for your dori to implement it, and a contract test that checks your dori against the kiosk feed. The feed re-checks dori's usage once a minute, so answering turns on without a restart.
 
 - A tailnet that both the host and the device join.
-- To build the app: JDK 17 and the Android SDK (platform 35). The Gradle wrapper downloads Gradle 8.10.2.
+- To build the app: JDK 17, the Android SDK (platform 35) with an NDK, and Go (the version in `tailnet/go.mod`). The Gradle wrapper downloads Gradle 8.10.2; the build compiles the embedded tailnet node in `tailnet/` with gomobile.
 - `adb` to install the app, unless your device can install an APK another way.
 
 ## Setup
@@ -102,7 +102,21 @@ cd ~/dori-kiosk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The feed address is fixed at build time. An APK built without `-PfeedUrl` opens a screen that says so. The app keeps the screen on, hides the system bars, and runs in portrait; to use the device as a dedicated kiosk, set the app as the launcher or use your device's screen pinning.
+The feed address is fixed at build time. An APK built without `-PfeedUrl` opens a screen that says so. The build compiles `tailnet/` for 64-bit ARM with the NDK pinned in `app/build.gradle.kts`; other devices run the app on their own network, or add `-PtailnetTargets=android/arm64,android/arm` (any `gomobile bind -target` list). The app keeps the screen on, hides the system bars, and runs in portrait; to use the device as a dedicated kiosk, set the app as the launcher or use your device's screen pinning.
+
+### Optional: let the app join the tailnet itself
+
+On some phones a VPN that stays on gets in the way (some payment wallets refuse to work while one is up). The app can instead run its own userspace Tailscale node ([tsnet](https://pkg.go.dev/tailscale.com/tsnet)): no Tailscale app, no VPN permission, and only the app's requests to the feed use it.
+
+1. Build with your control server: `./gradlew assembleDebug -PfeedUrl=http://<tailnet-ip>:8787/status.json -PtailnetControlUrl=https://<headscale-host>` (Headscale or Tailscale's own `https://controlplane.tailscale.com`).
+2. Make a single-use pre-auth key, e.g. `headscale preauthkeys create --user <user-id> --expiration 1h`.
+3. Open the app's tailnet settings: the "앱 내장 tailnet 설정" button on the cannot-connect screen, or a long press on the footer line of the home screen. Enter the key and tap 등록. Or pass it with adb, then confirm it on the device (the app asks, since any app could send such an intent). This reads the key without echo, so it stays out of your shell history, and hands it to the device over stdin, since some devices log adb shell command lines:
+   ```bash
+   read -rs KEY && printf '%s\n' "$KEY" | adb shell 'read -r k; am start -n dev.dori.kiosk/.MainActivity --es tailnetAuthKey "$k"'; unset KEY
+   ```
+4. The device joins as `dori-kiosk-<model>` with its own tailnet address. To answer from it, add that node to `FEED_DEVICES` on the feed.
+
+The node key is kept in the app's private storage, excluded from backups, and never logged; the node uploads no logs. It runs only while the app is on screen and reconnects when you return. 등록 해제 in the settings deletes the key; the node stays listed on the control server until you remove it there. An app that is not enrolled, or built without `-PtailnetControlUrl`, uses the device's network exactly as before.
 
 ## Configuration
 
@@ -125,6 +139,7 @@ The feed reads its environment once at startup (the service loads it from `~/.co
 - **The tailnet is the access control.** The feed has no login. It listens on one address, never on all interfaces, and should only be reachable over your tailnet. Traffic is plain HTTP inside WireGuard.
 - **One write path.** `POST /asks/<id>/answer` is the only endpoint that changes anything: an answer, or `{"cancel":true}` to decline. Every other path and method is 404.
 - **Device identity.** An answer is accepted only when the caller's address is listed in `FEED_DEVICES` and `tailscale whois` reports that address belongs to a node with the listed name. Anything else gets 403 before the request body is read. Bodies over 4 KB are refused.
+- **Embedded node.** An app that joined the tailnet itself sends only its own feed requests through its node; it opens no local port or proxy, so other apps on the device cannot use the node's address to answer.
 - **Confirmation on the device.** The app shows the exact answer and asks "send?" before it posts.
 - **Dori records the answer.** The feed runs `dori ask answer <id> --via <device-name>`; dori settles the question once, so a second tap gets "already answered" and a conflicting answer gets 409. The ask id must match `[A-Za-z0-9_-]{1,64}`.
 - **Audit log.** Every attempt is appended to `FEED_ACTION_LOG` with time, id, caller, result, and the reason's length but not its text.
@@ -134,6 +149,7 @@ The feed reads its environment once at startup (the service loads it from `~/.co
 | Symptom | Check |
 |---|---|
 | App: "Dori에 연결할 수 없어요" (cannot connect) | Is the device on the tailnet? From the device's network, does `http://<tailnet-ip>:8787/status.json` answer? `tailscale ping` can succeed while ordinary traffic fails, so test an actual HTTP request. |
+| App tailnet settings: "실패 · ..." | The key was used, expired, or belongs to another control server, or the control server is unreachable. The app keeps its node state either way and retries on its next start; if the key was bad, tap 등록 해제 and enroll with a new single-use key. |
 | App: "피드 주소가 없어요" (no feed address) | The APK was built without `-PfeedUrl`. Rebuild with it. |
 | Feed exits with `FEED_HOST: ... listens on every interface` | Set `FEED_HOST` to the host's tailnet address. |
 | Feed exits with `FEED_DEVICES: ... is not name=ipv4` | Use `name=100.x.y.z`, comma-separated. |

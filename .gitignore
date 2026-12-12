@@ -2,4 +2,5 @@
 build/
 local.properties
 *.apk
+app/libs/
 node_modules/

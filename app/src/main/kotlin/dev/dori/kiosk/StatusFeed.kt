@@ -3,6 +3,7 @@ package dev.dori.kiosk
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -37,8 +38,11 @@ import java.net.URL
 private val json = Json { ignoreUnknownKeys = true }
 
 // Sends one answer for an ask and returns the HTTP status; the feed decides whether this device may answer.
+// Both calls go through the app's own tailnet node once it is enrolled, else through the system network.
 fun postAnswer(feedUrl: String, askId: String, answer: JsonObject): Int {
-    val conn = URL(feedUrl.replace(Regex("/status\\.json$"), "/asks/$askId/answer")).openConnection() as HttpURLConnection
+    val url = feedUrl.replace(Regex("/status\\.json$"), "/asks/$askId/answer")
+    if (EmbeddedTailnet.enrolled) return EmbeddedTailnet.fetch("POST", url, answer.toString().toByteArray(), 19_000).status
+    val conn = URL(url).openConnection() as HttpURLConnection
     conn.connectTimeout = 4000
     conn.readTimeout = 15000
     conn.requestMethod = "POST"
@@ -53,6 +57,11 @@ fun postAnswer(feedUrl: String, askId: String, answer: JsonObject): Int {
 }
 
 fun fetchFeed(url: String): Feed {
+    if (EmbeddedTailnet.enrolled) {
+        val res = EmbeddedTailnet.fetch("GET", url, null, 8_000)
+        if (res.status != 200) throw IOException("HTTP ${res.status}")
+        return json.decodeFromString(Feed.serializer(), res.body.decodeToString())
+    }
     val conn = URL(url).openConnection() as HttpURLConnection
     conn.connectTimeout = 4000
     conn.readTimeout = 4000
