@@ -110,9 +110,9 @@ On some phones a VPN that stays on gets in the way (some payment wallets refuse 
 
 1. Build with your control server: `./gradlew assembleDebug -PfeedUrl=http://<tailnet-ip>:8787/status.json -PtailnetControlUrl=https://<headscale-host>` (Headscale or Tailscale's own `https://controlplane.tailscale.com`).
 2. Make a single-use pre-auth key, e.g. `headscale preauthkeys create --user <user-id> --expiration 1h`.
-3. Open the app's tailnet settings: the "앱 내장 tailnet 설정" button on the cannot-connect screen, or a long press on the footer line of the home screen. Enter the key and tap 등록. Or pass it with adb, then confirm it on the device (the app asks, since any app could send such an intent). Read the key without echoing it so it stays out of your shell history:
-   ```sh
-   read -rs KEY && adb shell am start -n dev.dori.kiosk/.MainActivity --es tailnetAuthKey "$KEY"; unset KEY
+3. Open the app's tailnet settings: the "앱 내장 tailnet 설정" button on the cannot-connect screen, or a long press on the footer line of the home screen. Enter the key and tap 등록. Or pass it with adb, then confirm it on the device (the app asks, since any app could send such an intent). This reads the key without echo, so it stays out of your shell history, and hands it to the device over stdin, since some devices log adb shell command lines:
+   ```bash
+   read -rs KEY && printf '%s\n' "$KEY" | adb shell 'read -r k; am start -n dev.dori.kiosk/.MainActivity --es tailnetAuthKey "$k"'; unset KEY
    ```
 4. The device joins as `dori-kiosk-<model>` with its own tailnet address. To answer from it, add that node to `FEED_DEVICES` on the feed.
 
@@ -149,7 +149,7 @@ The feed reads its environment once at startup (the service loads it from `~/.co
 | Symptom | Check |
 |---|---|
 | App: "Dori에 연결할 수 없어요" (cannot connect) | Is the device on the tailnet? From the device's network, does `http://<tailnet-ip>:8787/status.json` answer? `tailscale ping` can succeed while ordinary traffic fails, so test an actual HTTP request. |
-| App tailnet settings: "실패 · ..." | The key was used, expired, or belongs to another control server, or the control server is unreachable. Make a new single-use key; the app accepts a key only while it is not enrolled. |
+| App tailnet settings: "실패 · ..." | The key was used, expired, or belongs to another control server, or the control server is unreachable. The app keeps its node state either way and retries on its next start; if the key was bad, tap 등록 해제 and enroll with a new single-use key. |
 | App: "피드 주소가 없어요" (no feed address) | The APK was built without `-PfeedUrl`. Rebuild with it. |
 | Feed exits with `FEED_HOST: ... listens on every interface` | Set `FEED_HOST` to the host's tailnet address. |
 | Feed exits with `FEED_DEVICES: ... is not name=ipv4` | Use `name=100.x.y.z`, comma-separated. |

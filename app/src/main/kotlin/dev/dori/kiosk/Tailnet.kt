@@ -55,7 +55,7 @@ object EmbeddedTailnet {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val lane = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val waits = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var generation = 0
+    @Volatile private var generation = 0
 
     fun init(context: Context) {
         dir = File(context.noBackupFilesDir, "tailnet")
@@ -63,7 +63,10 @@ object EmbeddedTailnet {
 
     fun resume() = lane.launch { if (enrolled) start(authKey = "", timeoutMs = 30_000) }
 
+    // Without the node (no control server, or an ABI it was not built for) the native library may be
+    // missing, so nothing here may touch it.
     fun pause() = lane.launch {
+        if (!available) return@launch
         generation++
         Node.stop()
         if (enrolled) state = TailnetState.Off
@@ -89,8 +92,12 @@ object EmbeddedTailnet {
         }
         // Marked before the key is spent: if the wait times out or the app dies after the control
         // server registered the node, the next start reuses the saved identity instead of losing it.
-        dir.mkdirs()
-        marker.createNewFile()
+        // A failed enrollment keeps it too; 등록 해제 clears it.
+        val marked = runCatching { dir.mkdirs(); marker.createNewFile() }
+        marked.exceptionOrNull()?.let {
+            state = TailnetState.Failed(reasonOf(it))
+            return@launch
+        }
         start(authKey.trim(), timeoutMs = 60_000)
     }
 
@@ -101,9 +108,13 @@ object EmbeddedTailnet {
     }
 
     fun fetch(method: String, url: String, body: ByteArray?, timeoutMs: Int): TailnetResponse {
+        val sent = generation
         val res = Node.fetch(method, url, if (body == null) "" else "application/json", body, timeoutMs.toLong())
-        // A node that came back after a failed wait shows as connected again.
-        if (state !is TailnetState.Up) Node.ip().takeIf { it.isNotEmpty() }?.let { state = TailnetState.Up(it) }
+        // A node that came back after a failed wait shows as connected again, unless it was stopped or
+        // reset since this request started.
+        lane.launch {
+            if (sent == generation && state !is TailnetState.Up) Node.ip().takeIf { it.isNotEmpty() }?.let { state = TailnetState.Up(it) }
+        }
         return TailnetResponse(res.status.toInt(), res.body ?: ByteArray(0))
     }
 
@@ -120,23 +131,17 @@ object EmbeddedTailnet {
             val result = runCatching { Node.waitUp(timeoutMs) }
             lane.launch {
                 if (started != generation) return@launch
-                state = result.fold(
-                    onSuccess = { TailnetState.Up(it) },
-                    onFailure = { e ->
-                        val reason = reasonOf(e)
-                        // Only a refusal makes the stored identity useless; a timeout keeps it for the next try.
-                        if (reason.startsWith(Node.RejectedPrefix)) {
-                            Node.stop()
-                            clear()
-                        }
-                        TailnetState.Failed(reason)
-                    },
-                )
+                state = result.fold(onSuccess = { TailnetState.Up(it) }, onFailure = { TailnetState.Failed(reasonOf(it)) })
             }
         }
     }
 
-    private fun clear() = !dir.exists() || dir.deleteRecursively()
+    // The marker goes last, so a partial delete leaves the app enrolled (and still on the node) rather
+    // than back on the system network with a node key left behind.
+    private fun clear(): Boolean {
+        val others = dir.listFiles().orEmpty().filter { it != marker }
+        return others.all { it.deleteRecursively() } && (!marker.exists() || marker.delete()) && (!dir.exists() || dir.delete())
+    }
 
     private fun reasonOf(e: Throwable) = e.message ?: e.javaClass.simpleName
 }

@@ -52,6 +52,7 @@ val buildTailnetAar by tasks.registering(Exec::class) {
     inputs.property("targets", tailnetTargets)
     inputs.property("ndk", android.ndkVersion)
     outputs.file(tailnetAar)
+    environment("ANDROID_HOME", android.sdkDirectory.path)
     environment("ANDROID_NDK_HOME", android.sdkDirectory.resolve("ndk/${android.ndkVersion}").path)
     environment("TAILNET_TARGETS", tailnetTargets)
     commandLine("sh", src.file("build-aar.sh").asFile.path)

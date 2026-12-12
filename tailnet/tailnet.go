@@ -10,17 +10,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"tailscale.com/envknob"
-	// Android denies apps the netlink socket Go uses to list interfaces; this supplies a fallback,
-	// plus DNS without /etc/resolv.conf and Android's CA roots.
-	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/tsnet"
 )
 
@@ -32,10 +27,6 @@ func init() {
 
 // maxBody caps a response body; the feed's status.json is a few kilobytes.
 const maxBody = 4 << 20
-
-// RejectedPrefix starts the WaitUp error when the control server refused the node (for example a
-// used or expired key), as opposed to a timeout or a stop: only then is the stored identity useless.
-const RejectedPrefix = "tailnet: rejected: "
 
 var errNotStarted = errors.New("tailnet: not started")
 
@@ -90,8 +81,7 @@ func Stop() {
 	}
 }
 
-// WaitUp waits until the node is connected and returns its IPv4 address. An error starting with
-// RejectedPrefix means the control server refused the node.
+// WaitUp waits until the node is connected and returns its address (IPv4 when it has one).
 func WaitUp(timeoutMs int) (string, error) {
 	s, _ := current()
 	if s == nil {
@@ -100,22 +90,18 @@ func WaitUp(timeoutMs int) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 	if _, err := s.Up(ctx); err != nil {
-		// tsnet reports the backend's error message (a refused login) this way.
-		if strings.Contains(err.Error(), "tsnet.Up: backend: ") {
-			return "", fmt.Errorf("%s%w", RejectedPrefix, err)
-		}
 		return "", err
 	}
-	return ipv4(s), nil
+	return addr(s), nil
 }
 
-// IP returns the node's IPv4 address, or "" when it is stopped or has none yet.
+// IP returns the node's address (IPv4 when it has one), or "" when it is stopped or has none yet.
 func IP() string {
 	s, _ := current()
 	if s == nil {
 		return ""
 	}
-	return ipv4(s)
+	return addr(s)
 }
 
 // Fetch sends one HTTP request through the node, waiting up to timeoutMs for the node to be up
@@ -153,9 +139,13 @@ func Fetch(method, url, contentType string, body []byte, timeoutMs int) (*Respon
 	return &Response{Status: res.StatusCode, Body: b}, nil
 }
 
-func ipv4(s *tsnet.Server) string {
-	if ip4, _ := s.TailscaleIPs(); ip4.IsValid() {
+func addr(s *tsnet.Server) string {
+	ip4, ip6 := s.TailscaleIPs()
+	if ip4.IsValid() {
 		return ip4.String()
+	}
+	if ip6.IsValid() {
+		return ip6.String()
 	}
 	return ""
 }
