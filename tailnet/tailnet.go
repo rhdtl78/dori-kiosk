@@ -10,12 +10,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"tailscale.com/envknob"
+	// Android denies apps the netlink socket Go uses to list interfaces; this supplies a fallback,
+	// plus DNS without /etc/resolv.conf and Android's CA roots.
+	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/tsnet"
 )
 
@@ -27,6 +32,10 @@ func init() {
 
 // maxBody caps a response body; the feed's status.json is a few kilobytes.
 const maxBody = 4 << 20
+
+// RejectedPrefix starts the WaitUp error when the control server refused the node (for example a
+// used or expired key), as opposed to a timeout or a stop: only then is the stored identity useless.
+const RejectedPrefix = "tailnet: rejected: "
 
 var errNotStarted = errors.New("tailnet: not started")
 
@@ -61,13 +70,15 @@ func Start(dir, hostname, controlURL, authKey string) error {
 		UserLogf: func(string, ...any) {},
 	}
 	if err := s.Start(); err != nil {
+		s.Close()
 		return err
 	}
 	srv, client = s, s.HTTPClient()
 	return nil
 }
 
-// Stop shuts the node down; its state stays in dir for the next Start.
+// Stop shuts the node down; its state stays in dir for the next Start. A WaitUp or Fetch in
+// progress returns with an error.
 func Stop() {
 	mu.Lock()
 	s, c := srv, client
@@ -79,8 +90,8 @@ func Stop() {
 	}
 }
 
-// WaitUp waits until the node is connected and returns its IPv4 address. A rejected key or an
-// unreachable control server is returned as an error.
+// WaitUp waits until the node is connected and returns its IPv4 address. An error starting with
+// RejectedPrefix means the control server refused the node.
 func WaitUp(timeoutMs int) (string, error) {
 	s, _ := current()
 	if s == nil {
@@ -88,16 +99,23 @@ func WaitUp(timeoutMs int) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
-	st, err := s.Up(ctx)
-	if err != nil {
+	if _, err := s.Up(ctx); err != nil {
+		// tsnet reports the backend's error message (a refused login) this way.
+		if strings.Contains(err.Error(), "tsnet.Up: backend: ") {
+			return "", fmt.Errorf("%s%w", RejectedPrefix, err)
+		}
 		return "", err
 	}
-	for _, ip := range st.TailscaleIPs {
-		if ip.Is4() {
-			return ip.String(), nil
-		}
+	return ipv4(s), nil
+}
+
+// IP returns the node's IPv4 address, or "" when it is stopped or has none yet.
+func IP() string {
+	s, _ := current()
+	if s == nil {
+		return ""
 	}
-	return "", errors.New("tailnet: no IPv4 address")
+	return ipv4(s)
 }
 
 // Fetch sends one HTTP request through the node, waiting up to timeoutMs for the node to be up
@@ -133,6 +151,13 @@ func Fetch(method, url, contentType string, body []byte, timeoutMs int) (*Respon
 		return nil, err
 	}
 	return &Response{Status: res.StatusCode, Body: b}, nil
+}
+
+func ipv4(s *tsnet.Server) string {
+	if ip4, _ := s.TailscaleIPs(); ip4.IsValid() {
+		return ip4.String()
+	}
+	return ""
 }
 
 func current() (*tsnet.Server, *http.Client) {

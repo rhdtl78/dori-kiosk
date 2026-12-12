@@ -45,6 +45,16 @@ fun TailnetScreen(onClose: () -> Unit) {
             }
         }
     }
+    val offered = EmbeddedTailnet.offeredKey
+    if (offered != null) {
+        AlertDialog(
+            onDismissRequest = EmbeddedTailnet::declineOffer,
+            title = { Text("받은 키로 등록할까?") },
+            text = { Text("앱 밖에서(adb 등) pre-auth 키가 들어왔어요. 직접 보낸 게 아니면 취소하세요.") },
+            confirmButton = { TextButton(onClick = { EmbeddedTailnet.enroll(offered) }) { Text("등록") } },
+            dismissButton = { TextButton(onClick = EmbeddedTailnet::declineOffer) { Text("취소") } },
+        )
+    }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },

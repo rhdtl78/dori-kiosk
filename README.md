@@ -102,7 +102,7 @@ cd ~/dori-kiosk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The feed address is fixed at build time. An APK built without `-PfeedUrl` opens a screen that says so. The build compiles `tailnet/` for 64-bit ARM; for other devices add `-PtailnetTargets=android/arm64,android/arm` (any `gomobile bind -target` list). The app keeps the screen on, hides the system bars, and runs in portrait; to use the device as a dedicated kiosk, set the app as the launcher or use your device's screen pinning.
+The feed address is fixed at build time. An APK built without `-PfeedUrl` opens a screen that says so. The build compiles `tailnet/` for 64-bit ARM with the NDK pinned in `app/build.gradle.kts`; other devices run the app on their own network, or add `-PtailnetTargets=android/arm64,android/arm` (any `gomobile bind -target` list). The app keeps the screen on, hides the system bars, and runs in portrait; to use the device as a dedicated kiosk, set the app as the launcher or use your device's screen pinning.
 
 ### Optional: let the app join the tailnet itself
 
@@ -110,9 +110,9 @@ On some phones a VPN that stays on gets in the way (some payment wallets refuse 
 
 1. Build with your control server: `./gradlew assembleDebug -PfeedUrl=http://<tailnet-ip>:8787/status.json -PtailnetControlUrl=https://<headscale-host>` (Headscale or Tailscale's own `https://controlplane.tailscale.com`).
 2. Make a single-use pre-auth key, e.g. `headscale preauthkeys create --user <user-id> --expiration 1h`.
-3. Open the app's tailnet settings: the "앱 내장 tailnet 설정" button on the cannot-connect screen, or a long press on the footer line of the home screen. Enter the key and tap 등록. Or pass it with adb, which keeps it out of the keyboard and the clipboard:
+3. Open the app's tailnet settings: the "앱 내장 tailnet 설정" button on the cannot-connect screen, or a long press on the footer line of the home screen. Enter the key and tap 등록. Or pass it with adb, then confirm it on the device (the app asks, since any app could send such an intent). Read the key without echoing it so it stays out of your shell history:
    ```sh
-   adb shell am start -n dev.dori.kiosk/.MainActivity --es tailnetAuthKey <key>
+   read -rs KEY && adb shell am start -n dev.dori.kiosk/.MainActivity --es tailnetAuthKey "$KEY"; unset KEY
    ```
 4. The device joins as `dori-kiosk-<model>` with its own tailnet address. To answer from it, add that node to `FEED_DEVICES` on the feed.
 

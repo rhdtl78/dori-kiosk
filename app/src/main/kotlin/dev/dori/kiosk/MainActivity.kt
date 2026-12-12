@@ -53,12 +53,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    // A pre-auth key can come from adb instead of the keyboard:
-    // adb shell am start -n <package>/dev.dori.kiosk.MainActivity --es tailnetAuthKey <key>
+    // A pre-auth key can come from adb instead of the keyboard (README); the settings screen asks the
+    // owner to confirm it before it is used.
     private fun enrollFrom(intent: Intent) {
         val key = intent.getStringExtra(AUTH_KEY_EXTRA) ?: return
         intent.removeExtra(AUTH_KEY_EXTRA)
-        EmbeddedTailnet.enroll(key)
+        EmbeddedTailnet.offer(key)
     }
 
     // A dialog takes window focus and brings the bars back; hide them again when the kiosk screen regains focus.
@@ -93,7 +93,7 @@ private fun StatusScreen() {
     val openTailnet = if (EmbeddedTailnet.available) ({ tailnetOpen = true }) else null
     val f = feed
     when {
-        tailnetOpen -> TailnetScreen(onClose = { tailnetOpen = false; wake.trySend(Unit) })
+        tailnetOpen || EmbeddedTailnet.offeredKey != null -> TailnetScreen(onClose = { tailnetOpen = false; wake.trySend(Unit) })
         f == null -> NoFeedScreen(error, openTailnet)
         else -> HomeScreen(f, error, refresh = { wake.trySend(Unit) }, openTailnet)
     }

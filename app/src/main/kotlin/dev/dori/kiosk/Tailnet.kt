@@ -23,14 +23,22 @@ class TailnetResponse(val status: Int, val body: ByteArray)
 
 // The app's own tailnet node (tailnet/tailnet.go). Once enrolled, the feed requests go through it
 // instead of the system network, so the device needs no Tailscale VPN. Builds without
-// -PtailnetControlUrl leave it off.
+// -PtailnetControlUrl, or for a device ABI the node was not built for, leave it off.
 object EmbeddedTailnet {
-    val available get() = BuildConfig.TAILNET_CONTROL_URL.isNotBlank()
+    val available get() =
+        BuildConfig.TAILNET_CONTROL_URL.isNotBlank() && Build.SUPPORTED_ABIS.first() in BuildConfig.TAILNET_ABIS.split(',')
 
     var state: TailnetState by mutableStateOf(TailnetState.Off)
         private set
 
-    val enrolled get() = available && prefs.getBoolean(ENROLLED, false)
+    // A key that arrived from outside the app (an intent extra), held in memory until the owner
+    // confirms it on screen: any app can send an intent to the launcher activity.
+    var offeredKey: String? by mutableStateOf(null)
+        private set
+
+    // The marker lives with the node state, which is excluded from backups, so a restored app
+    // never believes it is enrolled without the node key.
+    val enrolled get() = available && marker.exists()
 
     val hostname: String by lazy {
         val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
@@ -38,59 +46,97 @@ object EmbeddedTailnet {
         "dori-kiosk-$model$variant"
     }
 
-    private lateinit var prefs: android.content.SharedPreferences
     private lateinit var dir: File
+    private val marker get() = File(dir, "enrolled")
 
-    // One lane: starts, stops and enrollment never overlap and run in the order asked.
+    // Starts, stops and state changes run on one lane, in the order asked. Waiting for the node runs
+    // outside it so a stop is never queued behind a wait; a wait that outlived its start (generation
+    // changed) publishes nothing.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val lane = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val waits = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var generation = 0
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("tailnet", Context.MODE_PRIVATE)
-        // App-private and excluded from backups: the node key must not move to another device.
         dir = File(context.noBackupFilesDir, "tailnet")
     }
 
-    fun resume() = lane.launch {
-        if (!enrolled) return@launch
-        state = TailnetState.Connecting
-        state = connect(authKey = "", timeoutMs = 30_000)
+    fun resume() = lane.launch { if (enrolled) start(authKey = "", timeoutMs = 30_000) }
+
+    fun pause() = lane.launch {
+        generation++
+        Node.stop()
+        if (enrolled) state = TailnetState.Off
     }
 
-    fun pause() = lane.launch { if (enrolled) Node.stop() }
+    fun offer(authKey: String) {
+        if (available && !enrolled && authKey.isNotBlank()) offeredKey = authKey.trim()
+    }
+
+    fun declineOffer() {
+        offeredKey = null
+    }
 
     // A key is used once; an enrolled app ignores new keys until it is reset.
     fun enroll(authKey: String) = lane.launch {
+        offeredKey = null
         if (!available || enrolled || authKey.isBlank()) return@launch
-        state = TailnetState.Connecting
+        generation++
         Node.stop()
-        dir.deleteRecursively()
-        val result = connect(authKey.trim(), timeoutMs = 60_000)
-        if (result is TailnetState.Up) prefs.edit().putBoolean(ENROLLED, true).apply()
-        else forget()
-        state = result
+        if (!clear()) {
+            state = TailnetState.Failed("이전 노드 상태를 지우지 못했어요")
+            return@launch
+        }
+        // Marked before the key is spent: if the wait times out or the app dies after the control
+        // server registered the node, the next start reuses the saved identity instead of losing it.
+        dir.mkdirs()
+        marker.createNewFile()
+        start(authKey.trim(), timeoutMs = 60_000)
     }
 
     fun reset() = lane.launch {
-        forget()
-        state = TailnetState.Off
+        generation++
+        Node.stop()
+        state = if (clear()) TailnetState.Off else TailnetState.Failed("노드 키를 지우지 못했어요")
     }
 
     fun fetch(method: String, url: String, body: ByteArray?, timeoutMs: Int): TailnetResponse {
         val res = Node.fetch(method, url, if (body == null) "" else "application/json", body, timeoutMs.toLong())
+        // A node that came back after a failed wait shows as connected again.
+        if (state !is TailnetState.Up) Node.ip().takeIf { it.isNotEmpty() }?.let { state = TailnetState.Up(it) }
         return TailnetResponse(res.status.toInt(), res.body ?: ByteArray(0))
     }
 
-    private fun connect(authKey: String, timeoutMs: Long): TailnetState = runCatching {
-        Node.start(dir.path, hostname, BuildConfig.TAILNET_CONTROL_URL, authKey)
-        TailnetState.Up(Node.waitUp(timeoutMs))
-    }.getOrElse { TailnetState.Failed(it.message ?: it.javaClass.simpleName) }
-
-    private fun forget() {
-        Node.stop()
-        dir.deleteRecursively()
-        prefs.edit().remove(ENROLLED).apply()
+    private fun start(authKey: String, timeoutMs: Long) {
+        val started = ++generation
+        state = TailnetState.Connecting
+        try {
+            Node.start(dir.path, hostname, BuildConfig.TAILNET_CONTROL_URL, authKey)
+        } catch (e: Exception) {
+            state = TailnetState.Failed(reasonOf(e))
+            return
+        }
+        waits.launch {
+            val result = runCatching { Node.waitUp(timeoutMs) }
+            lane.launch {
+                if (started != generation) return@launch
+                state = result.fold(
+                    onSuccess = { TailnetState.Up(it) },
+                    onFailure = { e ->
+                        val reason = reasonOf(e)
+                        // Only a refusal makes the stored identity useless; a timeout keeps it for the next try.
+                        if (reason.startsWith(Node.RejectedPrefix)) {
+                            Node.stop()
+                            clear()
+                        }
+                        TailnetState.Failed(reason)
+                    },
+                )
+            }
+        }
     }
 
-    private const val ENROLLED = "enrolled"
+    private fun clear() = !dir.exists() || dir.deleteRecursively()
+
+    private fun reasonOf(e: Throwable) = e.message ?: e.javaClass.simpleName
 }
